@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>AE Bridge</title>
+<style>
+  body { font: 12px/1.5 "Microsoft YaHei", Arial, sans-serif; color: #d8d8d8; background: #1e1e1e; margin: 0; padding: 12px; }
+  h1 { font-size: 14px; margin: 0 0 10px; color: #fff; }
+  .row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #888; display: inline-block; }
+  .dot.ok { background: #37c77f; box-shadow: 0 0 6px #37c77f; }
+  .dot.bad { background: #e05252; }
+  input { width: 90px; background: #2b2b2b; color: #fff; border: 1px solid #444; padding: 3px 5px; }
+  button { background: #3a7afe; color: #fff; border: 0; padding: 4px 12px; cursor: pointer; }
+  #status { color: #aaa; }
+  #log { width: 100%; height: 240px; box-sizing: border-box; background: #141414; color: #9cdcfe; border: 1px solid #333; font: 11px Consolas, monospace; padding: 6px; resize: vertical; }
+  .hint { color: #888; margin-top: 8px; }
+</style>
+</head>
+<body>
+  <h1>AE Bridge <span id="dot" class="dot"></span></h1>
+  <div class="row"><span>宿主：</span><span id="host">-</span></div>
+  <div class="row">
+    <span>端口：</span><input id="port" type="number" min="1" max="65535">
+    <button id="apply">应用 / 重连</button>
+  </div>
+  <div class="row"><span id="status">启动中…</span></div>
+  <textarea id="log" readonly></textarea>
+  <div class="hint">此面板需保持打开，MCP 才能读写 AE。日志区显示连接与握手状态。</div>
+  <script src="js/CSInterface.js"></script>
+  <script src="js/bridge.js"></script>
+</body>
+</html>

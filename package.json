@@ -1,0 +1,17 @@
+{
+  "name": "ae-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Self-hosted MCP bridge for After Effects (Node MCP server + CEP + ExtendScript)",
+  "scripts": {
+    "start": "node server/index.mjs",
+    "mock": "node test/mock-cep.mjs"
+  },
+  "optionalDependencies": {
+    "@modelcontextprotocol/sdk": "^1.20.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
