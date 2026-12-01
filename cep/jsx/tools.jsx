@@ -199,6 +199,39 @@ function aeBridgeShapeRoot(layer) {
   }
   return null;
 }
+function aeBridgeVecPoints(points) {
+  var out = [];
+  if (!points || points.length === undefined) return out;
+  for (var i = 0; i < points.length; i++) {
+    var p = points[i];
+    out.push([p[0], p[1]]);
+  }
+  return out;
+}
+function aeBridgeWalkShapePaths(group, out) {
+  if (!group) return;
+  for (var i = 1; i <= group.numProperties; i++) {
+    var it = null;
+    try { it = group.property(i); } catch (e) {}
+    if (!it) continue;
+    var mn = '';
+    try { mn = it.matchName || ''; } catch (e2) {}
+    if (mn === 'ADBE Vector Shape - Group') {
+      var sh = null;
+      try { sh = it.property('ADBE Vector Shape').value; } catch (e3) {}
+      if (sh) {
+        out.push({
+          vertices: aeBridgeVecPoints(sh.vertices),
+          inTangents: aeBridgeVecPoints(sh.inTangents),
+          outTangents: aeBridgeVecPoints(sh.outTangents),
+          closed: !!sh.closed
+        });
+      }
+    } else if (mn === 'ADBE Vector Group' || mn === 'ADBE Vectors Group' || mn === 'ADBE Vector Materials Group') {
+      aeBridgeWalkShapePaths(it, out);
+    }
+  }
+}
 function aeBridgeExprPath(path) {
   var key = String(path || '').toLowerCase();
   if (key === 'position') return 'transform.position';
@@ -211,6 +244,66 @@ function aeBridgeExprPath(path) {
 function aeBridgeKeyIndexAt(prop, time, index) {
   if (index !== undefined && index !== null) return parseInt(index, 10);
   return aeBridgeKeyIndex(prop, time || 0);
+}
+
+function lotteryHex(s) {
+  var v = String(s).replace('#', '');
+  return [parseInt(v.substr(0, 2), 16) / 255, parseInt(v.substr(2, 2), 16) / 255, parseInt(v.substr(4, 2), 16) / 255, 1];
+}
+function lotteryFade(a, b) {
+  return { opacity: [[a, 0], [b, 100]] };
+}
+function lotteryPop(a, b) {
+  return { opacity: [[a, 0], [a + 0.08, 100]], scale: [[a, [0, 0, 100]], [b, [110, 110, 100]], [b + 0.15, [100, 100, 100]]] };
+}
+function lotteryAnim(compName, name, anim) {
+  if (!anim) return;
+  var i;
+  if (anim.opacity) {
+    for (i = 0; i < anim.opacity.length; i++) {
+      aeBridgeHandlers.setKeyframe({ compositionName: compName, layerName: name, property: 'opacity', time: anim.opacity[i][0], value: anim.opacity[i][1] });
+    }
+  }
+  if (anim.scale) {
+    for (i = 0; i < anim.scale.length; i++) {
+      aeBridgeHandlers.setKeyframe({ compositionName: compName, layerName: name, property: 'scale', time: anim.scale[i][0], value: anim.scale[i][1] });
+    }
+  }
+  if (anim.position) {
+    for (i = 0; i < anim.position.length; i++) {
+      aeBridgeHandlers.setKeyframe({ compositionName: compName, layerName: name, property: 'position', time: anim.position[i][0], value: anim.position[i][1] });
+    }
+  }
+}
+function lotteryShape(compName, name, opts, anim) {
+  var input = { compositionName: compName, name: name, shape: opts.shape || 'rect', size: opts.size, position: [0, 0] };
+  if (opts.fill) input.fill = opts.fill;
+  if (opts.stroke) input.stroke = opts.stroke;
+  if (opts.strokeWidth !== undefined) input.strokeWidth = opts.strokeWidth;
+  aeBridgeHandlers.addShapeLayer(input);
+  if (opts.anchorPoint) aeBridgeHandlers.setTransform({ compositionName: compName, layerName: name, anchorPoint: opts.anchorPoint });
+  if (opts.position) aeBridgeHandlers.setTransform({ compositionName: compName, layerName: name, position: opts.position });
+  lotteryAnim(compName, name, anim);
+}
+function lotteryText(compName, name, value, opts, anim) {
+  aeBridgeHandlers.addTextLayer({
+    compositionName: compName, name: name, text: value, fontSize: opts.fontSize,
+    font: opts.font, color: opts.color, position: opts.position
+  });
+  aeBridgeHandlers.styleText({ compositionName: compName, layerName: name, alignment: 'center' });
+  lotteryAnim(compName, name, anim);
+}
+function lotterySolid(compName, name, opts) {
+  aeBridgeHandlers.addSolid({
+    compositionName: compName, name: name, color: opts.color,
+    width: opts.width, height: opts.height, duration: opts.duration
+  });
+  if (opts.opacity !== undefined || opts.position) {
+    var t = { compositionName: compName, layerName: name };
+    if (opts.opacity !== undefined) t.opacity = opts.opacity;
+    if (opts.position) t.position = opts.position;
+    aeBridgeHandlers.setTransform(t);
+  }
 }
 
 var aeBridgeHandlers = {
@@ -231,6 +324,21 @@ var aeBridgeHandlers = {
       frame: comp.currentFrame,
       layers: layers
     };
+  },
+
+  getShapePaths: function (input) {
+    var comp = aeBridgeComp(input);
+    var layers = {};
+    for (var i = 1; i <= comp.numLayers; i++) {
+      var layer = comp.layers[i];
+      if (!(layer instanceof ShapeLayer)) continue;
+      var root = aeBridgeShapeRoot(layer);
+      if (!root) continue;
+      var paths = [];
+      aeBridgeWalkShapePaths(root, paths);
+      if (paths.length) layers[layer.name] = paths;
+    }
+    return { comp: comp.name, layers: layers };
   },
 
   getKeyframes: function (input) {
@@ -342,6 +450,50 @@ var aeBridgeHandlers = {
       var stroke = root.addProperty('ADBE Vector Graphic - Stroke');
       stroke.property('ADBE Vector Stroke Color').setValue(input.stroke);
       if (input.strokeWidth) stroke.property('ADBE Vector Stroke Width').setValue(input.strokeWidth);
+    }
+    return aeBridgeSummary(layer);
+  },
+
+  addShapeEx: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = comp.layers.addShape();
+    layer.name = input.name || 'Shape';
+    var root = aeBridgeShapeRoot(layer);
+    if (!root) throw new Error('Shape root not found');
+    var group = root.addProperty('ADBE Vector Group');
+    var contents = null;
+    try { contents = group.property('ADBE Vectors Group'); } catch (e) {}
+    var target = contents || root;
+    var shapes = input.shapes || [];
+    for (var i = 0; i < shapes.length; i++) {
+      var s = shapes[i];
+      if (s.type === 'rect') {
+        var rect = target.addProperty('ADBE Vector Shape - Rect');
+        if (s.size) rect.property('ADBE Vector Rect Size').setValue(s.size);
+        if (s.pos) rect.property('ADBE Vector Rect Position').setValue(s.pos);
+      } else if (s.type === 'ellipse') {
+        var ell = target.addProperty('ADBE Vector Shape - Ellipse');
+        if (s.size) ell.property('ADBE Vector Ellipse Size').setValue(s.size);
+        if (s.pos) ell.property('ADBE Vector Ellipse Position').setValue(s.pos);
+      } else if (s.type === 'path' && s.path) {
+        var pathGroup = target.addProperty('ADBE Vector Shape - Group');
+        var shapeProp = pathGroup.property('ADBE Vector Shape');
+        var shape = shapeProp.value;
+        if (s.path.vertices) shape.vertices = s.path.vertices;
+        if (s.path.inTangents) shape.inTangents = s.path.inTangents;
+        if (s.path.outTangents) shape.outTangents = s.path.outTangents;
+        shape.closed = !!s.path.closed;
+        shapeProp.setValue(shape);
+      } else if (s.type === 'fill') {
+        var fill = target.addProperty('ADBE Vector Graphic - Fill');
+        if (s.color) fill.property('ADBE Vector Fill Color').setValue(s.color);
+        if (s.opacity !== undefined) fill.property('ADBE Vector Fill Opacity').setValue(s.opacity);
+      } else if (s.type === 'stroke') {
+        var stroke = target.addProperty('ADBE Vector Graphic - Stroke');
+        if (s.color) stroke.property('ADBE Vector Stroke Color').setValue(s.color);
+        if (s.width !== undefined) stroke.property('ADBE Vector Stroke Width').setValue(s.width);
+        if (s.opacity !== undefined) stroke.property('ADBE Vector Stroke Opacity').setValue(s.opacity);
+      }
     }
     return aeBridgeSummary(layer);
   },
@@ -801,11 +953,125 @@ var aeBridgeHandlers = {
     };
   },
 
+  buildLottery: function (input) {
+    var name = input.name || 'Lottery_MCP';
+    try { aeBridgeHandlers.deleteComp({ compositionName: name }); } catch (e) {}
+    aeBridgeHandlers.createComp({ name: name, width: 1920, height: 1080, fps: 30, duration: 6 });
+    var C = {
+      bg: lotteryHex('#0d0e10'), grid: lotteryHex('#ffffff'), card: lotteryHex('#08090a'),
+      cardLine: lotteryHex('#1d1e21'), dash: lotteryHex('#5d5f66'), orange: lotteryHex('#e56d3c'),
+      gray: lotteryHex('#a7a7ad'), white: lotteryHex('#f5f5f7'), ring: lotteryHex('#7a7b80')
+    };
+    var x, y, i, w, h;
+
+    lotterySolid(name, 'BG', { color: C.bg, width: 1920, height: 1080, duration: 6 });
+    for (x = 240; x < 1920; x += 240) {
+      lotterySolid(name, 'Grid_V_' + x, { color: C.grid, width: 2, height: 1080, duration: 6, opacity: 4, position: [x, 540] });
+    }
+    for (y = 180; y < 1080; y += 180) {
+      lotterySolid(name, 'Grid_H_' + y, { color: C.grid, width: 1920, height: 2, duration: 6, opacity: 4, position: [960, y] });
+    }
+
+    var bx = 124, by = 227, bw = 791, bh = 474, dash = 40, gap = 24, di = 0;
+    for (x = bx; x < bx + bw; x += dash + gap) {
+      w = Math.min(dash, bx + bw - x);
+      if (w <= 0) continue;
+      di++;
+      lotteryShape(name, 'Dash_T_' + di, { shape: 'rect', size: [w, 3], position: [x + w / 2, by], fill: C.dash }, lotteryFade(0, 0.7));
+      lotteryShape(name, 'Dash_B_' + di, { shape: 'rect', size: [w, 3], position: [x + w / 2, by + bh], fill: C.dash }, lotteryFade(0, 0.7));
+    }
+    for (y = by; y < by + bh; y += dash + gap) {
+      h = Math.min(dash, by + bh - y);
+      if (h <= 0) continue;
+      di++;
+      lotteryShape(name, 'Dash_L_' + di, { shape: 'rect', size: [3, h], position: [bx, y + h / 2], fill: C.dash }, lotteryFade(0, 0.7));
+      lotteryShape(name, 'Dash_R_' + di, { shape: 'rect', size: [3, h], position: [bx + bw, y + h / 2], fill: C.dash }, lotteryFade(0, 0.7));
+    }
+
+    var cards = [
+      { n: 'Card_Square', g: '\u25A1', f: 'Segoe UI Symbol', s: 112, x: 272 },
+      { n: 'Card_Question', g: '?', f: 'Arial-BoldMT', s: 126, x: 516 },
+      { n: 'Card_Star', g: '\u2606', f: 'Segoe UI Symbol', s: 118, x: 760 }
+    ];
+    for (i = 0; i < cards.length; i++) {
+      var t0 = 0.18 + i * 0.14;
+      lotteryShape(name, cards[i].n, { shape: 'rect', size: [211, 389], position: [cards[i].x, 470], fill: C.card, stroke: C.cardLine, strokeWidth: 2 }, lotteryPop(t0, t0 + 0.35));
+      lotteryText(name, cards[i].n + '_Glyph', cards[i].g, { fontSize: cards[i].s, font: cards[i].f, color: C.white, position: [cards[i].x, 455] }, lotteryPop(t0 + 0.12, t0 + 0.45));
+    }
+
+    lotteryShape(name, 'Sparkle_Circle', { shape: 'ellipse', size: [88, 88], position: [526, 263], fill: C.bg, stroke: C.orange, strokeWidth: 3 }, lotteryPop(0.55, 0.85));
+    lotteryText(name, 'Sparkle_Icon', '\u2726', { fontSize: 46, font: 'Segoe UI Symbol', color: C.orange, position: [526, 261] }, lotteryPop(0.68, 0.95));
+    lotteryShape(name, 'Slider_Line', { shape: 'rect', size: [6, 220], position: [942, 381], fill: C.dash }, lotteryFade(0.5, 1.0));
+    lotteryShape(name, 'Slider_Knob', { shape: 'ellipse', size: [50, 50], position: [944, 293], fill: C.card, stroke: C.dash, strokeWidth: 3 }, lotteryPop(0.55, 0.9));
+    lotteryShape(name, 'Slider_Handle', { shape: 'rect', size: [44, 71], position: [942, 497], fill: C.card, stroke: C.cardLine, strokeWidth: 2 }, lotteryFade(0.7, 1.1));
+    lotteryShape(name, 'Divider', { shape: 'rect', size: [2, 690], position: [1040, 604], fill: C.dash }, lotteryFade(0.8, 1.2));
+
+    var rings = [
+      { n: 'Ring_Glow_1', d: 560, fill: C.orange, op: 6 },
+      { n: 'Ring_Glow_2', d: 470, fill: C.orange, op: 10 },
+      { n: 'Ring_Outer', d: 516, stroke: C.ring, w: 2, op: 70 },
+      { n: 'Ring_Orange_1', d: 462, stroke: C.orange, w: 2, op: 95 },
+      { n: 'Ring_Orange_2', d: 338, stroke: C.orange, w: 2, op: 95 },
+      { n: 'Bullseye', d: 124, fill: C.orange, op: 100 }
+    ];
+    for (i = 0; i < rings.length; i++) {
+      var ropts = { shape: 'ellipse', size: [rings[i].d, rings[i].d], position: [1538, 487] };
+      if (rings[i].fill) ropts.fill = rings[i].fill;
+      if (rings[i].stroke) ropts.stroke = rings[i].stroke;
+      if (rings[i].w !== undefined) ropts.strokeWidth = rings[i].w;
+      var rt = 0.9 + i * 0.12;
+      lotteryShape(name, rings[i].n, ropts, {
+        opacity: [[rt, 0], [rt + 0.25, rings[i].op]],
+        scale: [[rt, [70, 70, 100]], [rt + 0.35, [105, 105, 100]], [rt + 0.5, [100, 100, 100]]]
+      });
+    }
+
+    lotteryShape(name, 'Arrow_Line', { shape: 'rect', size: [285, 5], position: [1244, 487], anchorPoint: [-142.5, 0], fill: C.white }, {
+      opacity: [[1.35, 0], [1.5, 100]], scale: [[1.35, [0, 100, 100]], [2.05, [100, 100, 100]]]
+    });
+    lotteryText(name, 'Arrow_Chevrons', '\u00BB', { fontSize: 78, font: 'Arial-BoldMT', color: C.orange, position: [1192, 484] }, lotteryFade(1.35, 1.65));
+    lotteryText(name, 'Title_Lottery', 'Lottery', { fontSize: 122, font: 'Arial-BoldMT', color: C.gray, position: [517, 866] }, {
+      opacity: [[0.3, 0], [0.7, 100]], position: [[0.3, [517, 920]], [0.7, [517, 866]]]
+    });
+    lotteryText(name, 'Title_Direction', 'Direction', { fontSize: 122, font: 'Arial-BoldMT', color: C.white, position: [1550, 862] }, {
+      opacity: [[1.7, 0], [2.1, 100]], position: [[1.7, [1550, 916]], [2.1, [1550, 862]]]
+    });
+    lotteryShape(name, 'Underline', { shape: 'rect', size: [457, 11], position: [1324, 958], anchorPoint: [-228.5, 0], fill: C.orange }, {
+      scale: [[2.1, [0, 100, 100]], [2.65, [100, 100, 100]]]
+    });
+
+    var comp = aeBridgeComp({ compositionName: name });
+    return { name: comp.name, width: comp.width, height: comp.height, fps: comp.frameRate, duration: comp.duration, layers: comp.numLayers };
+  },
+
   deleteComp: function (input) {
     var comp = aeBridgeComp(input);
     var name = comp.name;
     comp.remove();
     return { deleted: name };
+  },
+
+  duplicateComp: function (input) {
+    var comp = aeBridgeComp(input);
+    var copy = comp.duplicate();
+    if (input.newName) copy.name = input.newName;
+    return { source: comp.name, name: copy.name, id: copy.id, width: copy.width, height: copy.height, fps: copy.frameRate, duration: copy.duration, layers: copy.numLayers };
+  },
+
+  deleteFootageByName: function (input) {
+    var proj = app.project;
+    var prefix = input.prefix || '';
+    var exact = input.name || '';
+    var removed = [];
+    for (var i = proj.numItems; i >= 1; i--) {
+      var item = proj.item(i);
+      if (!(item instanceof FootageItem)) continue;
+      if (exact ? item.name === exact : (prefix && item.name.indexOf(prefix) === 0)) {
+        removed.push(item.name);
+        try { item.remove(); } catch (e) {}
+      }
+    }
+    return { removed: removed.length, names: removed };
   }
 };
 

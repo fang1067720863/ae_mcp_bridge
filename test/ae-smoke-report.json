@@ -1,5 +1,5 @@
 {
-  "time": "2026-11-30T13:35:19.275Z",
+  "time": "2026-11-30T13:43:44.378Z",
   "port": "48760",
   "total": 38,
   "passed": 38,
@@ -18,12 +18,12 @@
     {
       "tool": "createComp",
       "status": "PASS",
-      "detail": "{\"name\":\"AE_Bridge_Smoke_1796045717367\",\"id\":262,\"width\":1280,\"height\":720,\"fps\":25,\"duration\":5}"
+      "detail": "{\"name\":\"AE_Bridge_Smoke_1796046222606\",\"id\":346,\"width\":1280,\"height\":720,\"fps\":25,\"duration\":5}"
     },
     {
       "tool": "getCompState",
       "status": "PASS",
-      "detail": "{\"name\":\"AE_Bridge_Smoke_1796045717367\",\"width\":1280,\"height\":720,\"fps\":25,\"duration\":5,\"layers\":[]}"
+      "detail": "{\"name\":\"AE_Bridge_Smoke_1796046222606\",\"width\":1280,\"height\":720,\"fps\":25,\"duration\":5,\"layers\":[]}"
     },
     {
       "tool": "addNull",
@@ -178,22 +178,22 @@
     {
       "tool": "precompose",
       "status": "PASS",
-      "detail": "{\"name\":\"Smoke_Precomp\",\"id\":283,\"width\":1280,\"height\":720}"
+      "detail": "{\"name\":\"Smoke_Precomp\",\"id\":367,\"width\":1280,\"height\":720}"
     },
     {
       "tool": "exportFrame",
       "status": "PASS",
-      "detail": "{\"path\":\"D:\\\\AppData\\\\Local\\\\Temp\\\\ae-bridge-frame-1796045719048.png\",\"time\":0,\"width\":1280,\"height\":720,\"imageBase64\":\"\",\"mimeType\":\"image/png\"}"
+      "detail": "{\"time\":0,\"width\":1280,\"height\":720,\"mimeType\":\"image/png\"} [image 5012 base64 chars]"
     },
     {
       "tool": "importImage",
       "status": "PASS",
-      "detail": "{\"id\":302,\"name\":\"backgroundDefault.jpg\",\"type\":\"footage\",\"layer\":{\"index\":1,\"name\":\"backgroundDefault.jpg\",\"type\":\"av\",\"in\":0,\"out\":5,\"position\":[640,360,0],\"scale\":[100,100,100],\"rotation\":0,\"opacity\":100}}"
+      "detail": "{\"id\":386,\"name\":\"backgroundDefault.jpg\",\"type\":\"footage\",\"layer\":{\"index\":1,\"name\":\"backgroundDefault.jpg\",\"type\":\"av\",\"in\":0,\"out\":5,\"position\":[640,360,0],\"scale\":[100,100,100],\"rotation\":0,\"opacity\":100}}"
     },
     {
       "tool": "deleteComp",
       "status": "PASS",
-      "detail": "{\"deleted\":\"AE_Bridge_Smoke_1796045717367\"}"
+      "detail": "{\"deleted\":\"AE_Bridge_Smoke_1796046222606\"}"
     }
   ],
   "serverStderr": "[ae-bridge] port 48760 in use, starting as peer\n[ae-bridge] connected to upstream bridge as peer\n[ae-bridge] MCP SDK not found; using built-in stdio JSON-RPC (wire compatible)\n"

@@ -6,7 +6,7 @@ const vec3 = { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 
 
 export const TOOL_NAMES = [
   'aeBridgeStatus', 'getCompState', 'getLayer', 'getKeyframes',
-  'createComp', 'addSolid', 'addNull', 'addAdjustment', 'addShapeLayer', 'importImage',
+  'createComp', 'addSolid', 'addNull', 'addAdjustment', 'addShapeLayer', 'addShapeEx', 'importImage',
   'addTextLayer', 'styleText', 'addTextAnimator', 'setTransform',
   'setKeyframe', 'setKeyframes', 'setKeyframeEase', 'setInterpolation', 'setMotionBlur',
   'setExpression', 'applyExpressionTemplate', 'addExpressionControl', 'linkProperties',
@@ -76,6 +76,30 @@ export const TOOLS = [
         compositionName: compName
       },
       required: ['name']
+    }
+  },
+  {
+    name: 'addShapeEx',
+    description: '高级形状图层：按 items 数组创建矩形/椭圆/填充/描边，还原 AE 嵌套形状组结构。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: layerName,
+        shapes: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              type: { type: 'string', enum: ['rect', 'ellipse', 'path', 'fill', 'stroke'] },
+              size: vec2, pos: vec2, color, opacity: { type: 'number' }, width: { type: 'number' },
+              path: { type: 'object', description: 'ADBE 贝塞尔路径：vertices/inTangents/outTangents/closed' }
+            },
+            required: ['type']
+          }
+        },
+        compositionName: compName
+      },
+      required: ['name', 'shapes']
     }
   },
   {

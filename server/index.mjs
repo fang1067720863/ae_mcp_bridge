@@ -1,4 +1,4 @@
-import { readFileSync, unlinkSync } from 'node:fs';
+import { readFileSync, unlinkSync, existsSync } from 'node:fs';
 import { TOOLS, TOOL_NAMES } from './tools.mjs';
 import { createWsServer, connectWs } from './ws.mjs';
 
@@ -107,20 +107,25 @@ async function toContent(res) {
   const data = res.ok ? (res.data ?? {}) : { error: res.error };
   const content = [{ type: 'text', text: JSON.stringify(data) }];
   if (res.ok && res.data && typeof res.data.path === 'string') {
-    try {
-      const base64 = readFileSync(res.data.path).toString('base64');
-      if (base64.length > 0) {
-        content.push({ type: 'image', data: base64, mimeType: res.data.mimeType || 'image/png' });
-        delete data.imageBase64;
-        if (res.data.tempFile) {
-          delete data.path;
-          delete data.tempFile;
-          try { unlinkSync(res.data.path); } catch (e) {}
-        }
-        content[0].text = JSON.stringify(data);
+    const p = res.data.path;
+    let base64 = '';
+    for (let attempt = 0; attempt < 5 && !base64; attempt++) {
+      try {
+        if (existsSync(p) && readFileSync(p).length > 0) base64 = readFileSync(p).toString('base64');
+      } catch (e) {
+        if (attempt === 4) log('toContent image read failed: ' + p + ' -> ' + e.message);
       }
-    } catch (e) {
-      // 文件读取失败时保留原 data，不影响工具结果
+      if (!base64) await new Promise((r) => setTimeout(r, 100));
+    }
+    if (base64) {
+      content.push({ type: 'image', data: base64, mimeType: res.data.mimeType || 'image/png' });
+      delete data.imageBase64;
+      if (res.data.tempFile) {
+        delete data.path;
+        delete data.tempFile;
+        try { unlinkSync(p); } catch (e) {}
+      }
+      content[0].text = JSON.stringify(data);
     }
   }
   return { content, isError: !res.ok };

@@ -142,8 +142,8 @@ Filmit 定义 37 个 AE 工具，本实现有 21 个。缺失的 16 个：
 |---|---|
 | P0 | ✅ 已完成：真实 AE 2026 中 23/23 工具联调通过 |
 | P1 | ✅ 已完成：补齐 16 个 AE 工具，38/38 联调全绿 |
-| P2 | 验证并修复 `exportFrame` 的 base64 图片回传 |
-| P3 | JSX 编译为 `.jsxbin`，扩展签名，去掉 `PlayerDebugMode` 依赖 |
+| P2 | ✅ 已完成：Node 侧生成 base64，真实 AE 中 38/38 通过，PNG 回传 5012 base64 字符 |
+| P3 | ⏸ 环境受限暂缓：本机无 ESTK 无法编译 JSXBIN；无 Adobe 签名证书无法签名。详见第八节 |
 | P4 | 按需扩展到 Premiere Pro / DaVinci Resolve |
 
 ---
@@ -206,3 +206,47 @@ AE 26.5 中文版中，多个 ExtendScript 匹配名需要用显示名或多路�
 - 文字属性、效果组、形状根组同理，均已实现多名称尝试
 
 探针脚本保留在 `test/probe-mask.jsx`，以后遇到类似 API 问题可复用"在 AE 中直接探测"的方法。
+
+---
+
+## 七、P2：exportFrame 的 base64 图片回传
+
+**问题**：`toContent` 报告 `imageBase64: ""`，即 ExtendScript 侧的 `File.encoding = 'BINARY'` + `file.read()` 读不出 PNG 二进制。
+
+**修复方案**：不在 ExtendScript 里做 base64，改由 Node.js 侧处理。
+- `cep/jsx/tools.jsx` 的 `exportFrame` 只负责 `comp.saveFrameToPng()`，返回 `{path, tempFile, mimeType}`
+- `server/index.mjs` 的 `toContent` 用 `readFileSync(path).toString('base64')` 生成图片 content，临时文件读后 `unlinkSync` 删除
+- 只保留一次 `toContent`（在 MCP handler 层），peer 转发的是原始结果，不会重复读文件
+- `test/ae-smoke.mjs` 增强为检查 base64 **非空**，不再只检查 image content 是否存在
+
+**状态**：✅ 已完成。真实 AE 中 `node e:/ae_bridge/test/ae-smoke.mjs` → 38/38 通过，`exportFrame` 返回 **5012 个 base64 字符**的 PNG image content，临时文件已删除，stderr 无错误。
+
+---
+
+## 八、P3：JSXBIN 打包与扩展签名（环境受限，暂缓）
+
+### JSXBIN 打包
+
+**探查结论**：本机无法编译 JSXBIN。
+- 未安装 Adobe ExtendScript Toolkit（ESTK），`C:\Program Files\Adobe` 下无 `jsxbin` 编译器
+- npm 的 `jsxbin@2.3.0` 包描述为 "Convert jsx ExtendScript files into jsxbin files **using ExtendScript Toolkit**"，仍依赖 ESTK
+- AE 2026 安装目录只有 `extendscript.dll`，无独立编译入口
+- Adobe 已停止单独分发 ESTK
+
+**可选方案**（需用户决策）：
+1. 从 Adobe 官方渠道获取旧版 ESTK CC 或用 Creative Cloud 安装，再用其 "Save as Binary" 功能编译 `tools.jsx` → `tools.jsxbin`，并把 manifest 的 `<ScriptPath>` 改指向 `.jsxbin`
+2. 保持明文 `.jsx` 分发（当前状态），功能不受影响，只是源码可见
+3. 找第三方 JSXBIN 编译器（需自行评估安全风险，本项目未采用）
+
+### 扩展签名
+
+**探查结论**：无法代做。
+- CEP 扩展签名需要 Adobe 颁发的签名证书（个人证书需申请，企业证书需购买）
+- 本机没有可用证书，且我无法代替用户申请或购买
+- 当前依赖 `PlayerDebugMode=1` 加载未签名扩展（已开启，工作正常）
+
+**可选方案**：
+1. 保持调试模式（当前状态，个人使用足够）
+2. 用户自行向 Adobe 申请扩展签名证书后，用 Adobe 官方签名工具对 bundle 签名，之后可去掉 `PlayerDebugMode` 依赖
+
+**P3 结论**：两项都因环境/资质受限暂缓，不影响功能；当前明文 JSX + 调试模式的方案可正常长期使用。

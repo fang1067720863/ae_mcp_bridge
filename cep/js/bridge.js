@@ -6,7 +6,7 @@
   var DEFAULT_PORT = 48760;
   var TOOLS = [
     'aeBridgeStatus', 'getCompState', 'getLayer', 'getKeyframes',
-    'createComp', 'addSolid', 'addNull', 'addAdjustment', 'addShapeLayer', 'importImage',
+    'createComp', 'addSolid', 'addNull', 'addAdjustment', 'addShapeLayer', 'addShapeEx', 'importImage',
     'addTextLayer', 'styleText', 'addTextAnimator', 'setTransform',
     'setKeyframe', 'setKeyframes', 'setKeyframeEase', 'setInterpolation', 'setMotionBlur',
     'setExpression', 'applyExpressionTemplate', 'addExpressionControl', 'linkProperties',

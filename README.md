@@ -60,6 +60,6 @@ Node ≥ 18。不强制安装依赖：未安装 `@modelcontextprotocol/sdk` 时�
 
 ## 验证
 
-- **真实 AE 联调**：`node e:/ae_bridge/test/ae-smoke.mjs` → 38/38 通过（需先重开面板加载最新 JSX）
+- **真实 AE 联调**：`node e:/ae_bridge/test/ae-smoke.mjs` → 38/38 通过，含 `exportFrame` 的 PNG base64 回传（需先重开面板加载最新 JSX）
 - **无 AE 协议验证**：`node test/mock-cep.mjs` + 调用 `aeBridgeStatus` / `getCompState`
 - **API 探针**：`test/probe-mask.jsx` 在 AE 中手动运行，用于探测本地化 API 差异
