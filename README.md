@@ -2,6 +2,9 @@
 
 自建的 After Effects MCP 桥接层，让 AI 编程助手能够直接读写 After Effects 工程：创建合成、添加图层、打关键帧、写表达式、加效果、导出单帧等。
 
+![alt text](image.png)
+
+![alt text](image-1.png)
 链路：**MCP 客户端 ↔ stdio JSON-RPC（Node.js）↔ 本地 WebSocket ↔ CEP 扩展面板 ↔ `evalScript` ↔ ExtendScript**。除 Node.js 外没有必需依赖。
 
 ## 功能
