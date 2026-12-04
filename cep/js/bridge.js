@@ -2,17 +2,34 @@
 'use strict';
 
 (function () {
-  var VERSION = '0.1.0';
+  var VERSION = '1.0.0';
   var DEFAULT_PORT = 48760;
   var TOOLS = [
-    'aeBridgeStatus', 'getCompState', 'getLayer', 'getKeyframes',
-    'createComp', 'addSolid', 'addNull', 'addAdjustment', 'addShapeLayer', 'addShapeEx', 'importImage',
-    'addTextLayer', 'styleText', 'addTextAnimator', 'setTransform',
-    'setKeyframe', 'setKeyframes', 'setKeyframeEase', 'setInterpolation', 'setMotionBlur',
-    'setExpression', 'applyExpressionTemplate', 'addExpressionControl', 'linkProperties',
-    'addEffect', 'setEffectProperties', 'setEffectKeyframe', 'setEffectExpression', 'applyGradient',
-    'parentLayer', 'reorderLayer', 'duplicateLayer', 'deleteLayer', 'trimLayer', 'setBlendingMode',
-    'setTrackMatte', 'addMask', 'precompose', 'exportFrame'
+    'aeBridgeStatus', 'getProjectInfo', 'listComps', 'listFootage', 'saveProject',
+    'getCompState', 'getLayer', 'createComp', 'importImage', 'setCompDuration',
+    'setCompFps', 'setCompBg',
+    'deleteComp', 'duplicateComp', 'deleteFootageByName', 'getShapePaths', 'buildLottery',
+    'setLayerName', 'setLayerLabel', 'setLayerEnabled', 'setLayerSolo', 'setLayerShy',
+    'setLayer3D', 'setLayerStartTime', 'addCamera', 'addLight',
+    'addSolid', 'addNull', 'addAdjustment', 'addShapeLayer', 'addShapeEx',
+    'addTextLayer', 'styleText', 'setTransform', 'setBlendingMode', 'setTrackMatte',
+    'addMask', 'precompose', 'parentLayer', 'reorderLayer', 'duplicateLayer',
+    'deleteLayer', 'trimLayer', 'setKeyframe', 'setKeyframes', 'clearKeyframes', 'setKeyframeEase',
+    'setInterpolation', 'setMotionBlur', 'getKeyframes', 'setExpression',
+    'applyExpressionTemplate', 'addExpressionControl', 'linkProperties',
+    'addEffect', 'setEffectProperties', 'setEffectKeyframe', 'setEffectExpression',
+    'applyGradient', 'exportFrame',
+    'getProjectItems', 'createFolder', 'moveItemToFolder', 'renameItem', 'duplicateItem',
+    'deleteItem', 'replaceFootage', 'getFootageInfo', 'setActiveComp', 'setWorkArea',
+    'setCompResolution', 'getSelectedLayers', 'selectLayer', 'deselectAll',
+    'setLayerAudioEnabled', 'setLayerGuide', 'setLayerTimeRemap', 'setLayerQuality',
+    'addLayerMarker', 'getLayerMarkers', 'setShapePath',
+    'removeEffect', 'duplicateEffect', 'setEffectEnabled', 'getEffectProperties',
+    'getAEVersion', 'getProjectPath', 'getActiveCompName', 'getCompInfo', 'getLayerNames',
+    'getLayerInfo', 'setTextStroke', 'setTextLeading', 'setTextBaselineShift',
+    'addShapePath', 'deleteShapePath', 'setShapeFill', 'setShapeStroke', 'setShapeOpacity',
+    'setShapeStrokeWidth', 'setShapeStrokeColor', 'setShapeFillColor', 'setShapePosition',
+    'setShapeRotation', 'setShapeScale', 'setShapeAnchorPoint', 'setShapeRect', 'setShapeEllipse'
   ];
 
   var cs = new CSInterface();

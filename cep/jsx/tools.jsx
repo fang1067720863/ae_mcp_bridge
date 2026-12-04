@@ -1,10 +1,10 @@
 /*
- * ae-bridge JSX tool library  v0.1.0
+ * ae-bridge JSX tool library  v1.0.0
  * Entry point: aeBridgeCall(payloadJsonString) -> JSON string {ok,data|error}
  * Loaded via CEP manifest <ScriptPath> and/or $.evalFile().
  */
 
-var aeBridgeVersion = '0.1.0';
+var aeBridgeVersion = '1.0.0';
 
 function aeBridgeOk(data) {
   return JSON.stringify({ ok: true, data: data === undefined ? {} : data });
@@ -26,6 +26,51 @@ function aeBridgeComp(input) {
   var active = project.activeItem;
   if (!(active instanceof CompItem)) throw new Error('No active composition');
   return active;
+}
+function aeBridgeFindItem(name) {
+  for (var i = 1; i <= app.project.numItems; i++) {
+    var item = app.project.item(i);
+    if (item.name === name) return item;
+  }
+  throw new Error('Project item not found: ' + name);
+}
+function aeBridgeFindShapeProps(group, matchName, out) {
+  if (!group) return out;
+  for (var i = 1; i <= group.numProperties; i++) {
+    var it = null;
+    try { it = group.property(i); } catch (e) {}
+    if (!it) continue;
+    var mn = '';
+    try { mn = it.matchName || ''; } catch (e2) {}
+    if (mn === matchName) out.push(it);
+    else if (mn === 'ADBE Vector Group' || mn === 'ADBE Vectors Group' || mn === 'ADBE Vector Materials Group') {
+      aeBridgeFindShapeProps(it, matchName, out);
+    }
+  }
+  return out;
+}
+function aeBridgeFindShapeProp(layer, matchName) {
+  var root = aeBridgeShapeRoot(layer);
+  if (!root) return null;
+  var out = [];
+  aeBridgeFindShapeProps(root, matchName, out);
+  return out.length ? out[0] : null;
+}
+function aeBridgeFindShapePathGroup(group, out) {
+  if (!group) return null;
+  for (var i = 1; i <= group.numProperties; i++) {
+    var it = null;
+    try { it = group.property(i); } catch (e) {}
+    if (!it) continue;
+    var mn = '';
+    try { mn = it.matchName || ''; } catch (e2) {}
+    if (mn === 'ADBE Vector Shape - Group') out.push(it);
+    else if (mn === 'ADBE Vector Group' || mn === 'ADBE Vectors Group' || mn === 'ADBE Vector Materials Group') {
+      var found = aeBridgeFindShapePathGroup(it, out);
+      if (found) return found;
+    }
+  }
+  return null;
 }
 function aeBridgeLayer(comp, input) {
   var layer = null;
@@ -121,15 +166,21 @@ function aeBridgeKeyIndex(prop, time) {
   }
   return -1;
 }
+function aeBridgeEaseDims(prop, value) {
+  try {
+    if (prop && prop.isSpatial) return 1;
+  } catch (e) {}
+  return (value && value.length !== undefined) ? value.length : 1;
+}
 function aeBridgeSetEase(prop, index, value, easeOut, easeIn) {
   if (easeOut === undefined && easeIn === undefined) return;
-  var dims = (value && value.length !== undefined) ? value.length : 1;
+  var dims = aeBridgeEaseDims(prop, value);
   var out = [], inn = [];
   for (var i = 0; i < dims; i++) {
     out.push(new KeyframeEase(easeOut === undefined ? 0 : easeOut, 33));
     inn.push(new KeyframeEase(easeIn === undefined ? 0 : easeIn, 33));
   }
-  prop.setTemporalEaseAtKey(index, out, inn);
+  prop.setTemporalEaseAtKey(index, inn, out);
 }
 function aeBridgeFileToBase64(file) {
   file.encoding = 'BINARY';
@@ -351,6 +402,16 @@ var aeBridgeHandlers = {
       try {
         var outEase = prop.keyOutTemporalEase(i);
         var inEase = prop.keyInTemporalEase(i);
+        var mapEase = function (arr) {
+          if (!arr) return [];
+          var rows = [];
+          for (var j = 0; j < arr.length; j++) {
+            rows.push({ speed: arr[j].speed, influence: arr[j].influence });
+          }
+          return rows;
+        };
+        k.easeOut = mapEase(outEase);
+        k.easeIn = mapEase(inEase);
         if (outEase && outEase.length) k.speedOut = outEase[0].speed;
         if (inEase && inEase.length) k.speedIn = inEase[0].speed;
       } catch (e) {}
@@ -561,6 +622,13 @@ var aeBridgeHandlers = {
     var comp = aeBridgeComp(input);
     var layer = aeBridgeLayer(comp, input);
     var prop = aeBridgeProp(layer, input.property);
+    if (input.clear) {
+      var clearList = (input.clear === true) ? [input.property] : input.clear;
+      for (var ci = 0; ci < clearList.length; ci++) {
+        var cp = aeBridgeProp(layer, clearList[ci]);
+        for (var di = cp.numKeys; di >= 1; di--) cp.removeKey(di);
+      }
+    }
     var list = input.keyframes || [];
     for (var i = 0; i < list.length; i++) {
       var k = list[i];
@@ -568,7 +636,22 @@ var aeBridgeHandlers = {
       prop.setValueAtTime(k.time, value);
       aeBridgeSetEase(prop, aeBridgeKeyIndex(prop, k.time), value, k.easeOut, k.easeIn);
     }
-    return { layer: layer.name, property: input.property, numKeys: prop.numKeys };
+    return { layer: layer.name, property: input.property, numKeys: prop.numKeys, cleared: !!input.clear };
+  },
+
+  clearKeyframes: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    var list = (input.properties && input.properties.length) ? input.properties : [input.property];
+    var cleared = {};
+    for (var p = 0; p < list.length; p++) {
+      var name = list[p];
+      var prop = aeBridgeProp(layer, name);
+      var n = prop.numKeys;
+      for (var i = n; i >= 1; i--) prop.removeKey(i);
+      cleared[name] = n;
+    }
+    return { layer: layer.name, cleared: cleared };
   },
 
   setKeyframeEase: function (input) {
@@ -578,13 +661,13 @@ var aeBridgeHandlers = {
     var idx = aeBridgeKeyIndexAt(prop, input.time, input.keyIndex);
     if (idx < 1 || idx > prop.numKeys) throw new Error('Invalid keyframe index: ' + idx);
     var value = prop.keyValue(idx);
-    var dims = (value && value.length !== undefined) ? value.length : 1;
+    var dims = aeBridgeEaseDims(prop, value);
     var out = [], inn = [];
     for (var i = 0; i < dims; i++) {
       out.push(new KeyframeEase(input.speedOut === undefined ? 0 : input.speedOut, input.influenceOut === undefined ? 33 : input.influenceOut));
       inn.push(new KeyframeEase(input.speedIn === undefined ? 0 : input.speedIn, input.influenceIn === undefined ? 33 : input.influenceIn));
     }
-    prop.setTemporalEaseAtKey(idx, out, inn);
+    prop.setTemporalEaseAtKey(idx, inn, out);
     return { layer: layer.name, property: input.property, keyIndex: idx, dimensions: dims };
   },
 
@@ -1044,6 +1127,134 @@ var aeBridgeHandlers = {
     return { name: comp.name, width: comp.width, height: comp.height, fps: comp.frameRate, duration: comp.duration, layers: comp.numLayers };
   },
 
+  getProjectInfo: function () {
+    var proj = app.project;
+    var comps = 0, footage = 0, folders = 0;
+    for (var i = 1; i <= proj.numItems; i++) {
+      var item = proj.item(i);
+      if (item instanceof CompItem) comps++;
+      else if (item instanceof FootageItem) footage++;
+      else if (item instanceof FolderItem) folders++;
+    }
+    return {
+      numItems: proj.numItems,
+      numComps: comps,
+      numFootage: footage,
+      numFolders: folders,
+      activeItem: proj.activeItem ? { name: proj.activeItem.name, type: proj.activeItem.typeName } : null,
+      projectPath: proj.file ? proj.file.fsName : null
+    };
+  },
+
+  listComps: function () {
+    var out = [];
+    for (var i = 1; i <= app.project.numItems; i++) {
+      var item = app.project.item(i);
+      if (!(item instanceof CompItem)) continue;
+      out.push({ name: item.name, width: item.width, height: item.height, fps: item.frameRate, duration: item.duration, layers: item.numLayers });
+    }
+    return { comps: out };
+  },
+
+  listFootage: function () {
+    var out = [];
+    for (var i = 1; i <= app.project.numItems; i++) {
+      var item = app.project.item(i);
+      if (!(item instanceof FootageItem)) continue;
+      out.push({ name: item.name, id: item.id });
+    }
+    return { footage: out };
+  },
+
+  saveProject: function (input) {
+    if (input.path) app.project.save(new File(input.path));
+    else app.project.save();
+    return { saved: app.project.file ? app.project.file.fsName : true };
+  },
+
+  setCompDuration: function (input) {
+    var comp = aeBridgeComp(input);
+    comp.duration = input.duration;
+    return { name: comp.name, duration: comp.duration };
+  },
+
+  setCompFps: function (input) {
+    var comp = aeBridgeComp(input);
+    comp.frameRate = input.fps;
+    return { name: comp.name, fps: comp.frameRate };
+  },
+
+  setCompBg: function (input) {
+    var comp = aeBridgeComp(input);
+    var c = input.color || [0, 0, 0];
+    comp.bgColor = [c[0], c[1], c[2]];
+    return { name: comp.name, bg: comp.bgColor };
+  },
+
+  setLayerName: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    layer.name = input.name;
+    return { layer: layer.name };
+  },
+
+  setLayerLabel: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    layer.label = input.label;
+    return { layer: layer.name, label: layer.label };
+  },
+
+  setLayerEnabled: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    layer.enabled = !!input.enabled;
+    return { layer: layer.name, enabled: layer.enabled };
+  },
+
+  setLayerSolo: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    layer.solo = !!input.enabled;
+    return { layer: layer.name, solo: layer.solo };
+  },
+
+  setLayerShy: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    layer.shy = !!input.enabled;
+    return { layer: layer.name, shy: layer.shy };
+  },
+
+  setLayer3D: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    layer.threeDLayer = !!input.enabled;
+    return { layer: layer.name, threeDLayer: layer.threeDLayer };
+  },
+
+  setLayerStartTime: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    layer.startTime = input.time;
+    return { layer: layer.name, startTime: layer.startTime };
+  },
+
+  addCamera: function (input) {
+    var comp = aeBridgeComp(input);
+    var pos = input.position || [comp.width / 2, comp.height / 2, -500];
+    var layer = comp.layers.addCamera(input.name || 'Camera', pos);
+    if (input.zoom) { try { layer.property('ADBE Camera Options Group').property('ADBE Camera Zoom').setValue(input.zoom); } catch (e) {} }
+    return aeBridgeSummary(layer);
+  },
+
+  addLight: function (input) {
+    var comp = aeBridgeComp(input);
+    var pos = input.position || [comp.width / 2, comp.height / 2, -100];
+    var layer = comp.layers.addLight(input.name || 'Light', pos);
+    return aeBridgeSummary(layer);
+  },
+
   deleteComp: function (input) {
     var comp = aeBridgeComp(input);
     var name = comp.name;
@@ -1072,6 +1283,430 @@ var aeBridgeHandlers = {
       }
     }
     return { removed: removed.length, names: removed };
+  },
+
+  getProjectItems: function () {
+    var out = [];
+    for (var i = 1; i <= app.project.numItems; i++) {
+      var item = app.project.item(i);
+      out.push({
+        name: item.name,
+        type: item.typeName,
+        folder: item.parentFolder ? item.parentFolder.name : null
+      });
+    }
+    return { items: out };
+  },
+
+  createFolder: function (input) {
+    var folder = app.project.items.addFolder(input.name || 'Folder');
+    return { name: folder.name, id: folder.id };
+  },
+
+  moveItemToFolder: function (input) {
+    var item = aeBridgeFindItem(input.itemName);
+    var folder = aeBridgeFindItem(input.folderName);
+    item.parentFolder = folder;
+    return { item: item.name, folder: folder.name };
+  },
+
+  renameItem: function (input) {
+    var item = aeBridgeFindItem(input.itemName);
+    item.name = input.newName;
+    return { item: item.name };
+  },
+
+  duplicateItem: function (input) {
+    var item = aeBridgeFindItem(input.itemName);
+    var copy = item.duplicate();
+    if (input.newName) copy.name = input.newName;
+    return { source: item.name, name: copy.name, type: copy.typeName };
+  },
+
+  deleteItem: function (input) {
+    var item = aeBridgeFindItem(input.itemName);
+    var name = item.name;
+    item.remove();
+    return { deleted: name };
+  },
+
+  replaceFootage: function (input) {
+    var item = aeBridgeFindItem(input.itemName);
+    if (!(item instanceof FootageItem)) throw new Error('Not a footage item: ' + item.name);
+    var file = new File(input.path);
+    if (!file.exists) throw new Error('File not found: ' + input.path);
+    item.replace(file);
+    return { item: item.name, path: file.fsName };
+  },
+
+  getFootageInfo: function (input) {
+    var item = aeBridgeFindItem(input.itemName);
+    if (!(item instanceof FootageItem)) throw new Error('Not a footage item: ' + item.name);
+    var info = { name: item.name, id: item.id, type: item.typeName };
+    try { info.path = item.mainSource.file.fsName; } catch (e) {}
+    try { info.width = item.width; info.height = item.height; } catch (e2) {}
+    return info;
+  },
+
+  setActiveComp: function (input) {
+    var comp = aeBridgeComp(input);
+    comp.openInViewer();
+    return { active: comp.name };
+  },
+
+  setWorkArea: function (input) {
+    var comp = aeBridgeComp(input);
+    if (input.start !== undefined) comp.workareaStart = input.start;
+    if (input.duration !== undefined) comp.workareaDuration = input.duration;
+    return { name: comp.name, start: comp.workareaStart, duration: comp.workareaDuration };
+  },
+
+  setCompResolution: function (input) {
+    var comp = aeBridgeComp(input);
+    var f = parseInt(input.factor || 1, 10);
+    comp.resolutionFactor = [f, f];
+    return { name: comp.name, resolutionFactor: comp.resolutionFactor };
+  },
+
+  getSelectedLayers: function () {
+    var comp = aeBridgeComp({});
+    var out = [];
+    for (var i = 1; i <= comp.numLayers; i++) {
+      if (comp.layers[i].selected) out.push(aeBridgeSummary(comp.layers[i]));
+    }
+    return { comp: comp.name, layers: out };
+  },
+
+  selectLayer: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    layer.selected = true;
+    return { selected: layer.name };
+  },
+
+  deselectAll: function () {
+    var comp = aeBridgeComp({});
+    for (var i = 1; i <= comp.numLayers; i++) comp.layers[i].selected = false;
+    return { comp: comp.name, selected: 0 };
+  },
+
+  setLayerAudioEnabled: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    layer.audioEnabled = !!input.enabled;
+    return { layer: layer.name, audioEnabled: layer.audioEnabled };
+  },
+
+  setLayerGuide: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    layer.guideLayer = !!input.enabled;
+    return { layer: layer.name, guideLayer: layer.guideLayer };
+  },
+
+  setLayerTimeRemap: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    layer.timeRemapEnabled = !!input.enabled;
+    return { layer: layer.name, timeRemapEnabled: layer.timeRemapEnabled };
+  },
+
+  setLayerQuality: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    layer.quality = input.quality;
+    return { layer: layer.name, quality: layer.quality };
+  },
+
+  addLayerMarker: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    var markerProp = layer.property('ADBE Marker');
+    var marker = new MarkerValue(input.comment || '');
+    markerProp.setValueAtTime(input.time || 0, marker);
+    return { layer: layer.name, time: input.time || 0, comment: input.comment || '' };
+  },
+
+  getLayerMarkers: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    var prop = layer.property('ADBE Marker');
+    var markers = [];
+    for (var i = 1; i <= prop.numKeys; i++) {
+      var v = prop.keyValue(i);
+      markers.push({ index: i, time: prop.keyTime(i), comment: v.comment || '' });
+    }
+    return { layer: layer.name, markers: markers };
+  },
+
+  removeEffect: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    var fx = aeBridgeEffect(layer, input.effect);
+    if (!fx) throw new Error('Effect not found: ' + input.effect);
+    var name = fx.name;
+    fx.remove();
+    return { layer: layer.name, removed: name };
+  },
+
+  duplicateEffect: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    var fx = aeBridgeEffect(layer, input.effect);
+    if (!fx) throw new Error('Effect not found: ' + input.effect);
+    var copy = fx.duplicate();
+    return { layer: layer.name, source: fx.name, copy: copy.name, index: copy.propertyIndex };
+  },
+
+  setEffectEnabled: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    var fx = aeBridgeEffect(layer, input.effect);
+    if (!fx) throw new Error('Effect not found: ' + input.effect);
+    fx.enabled = !!input.enabled;
+    return { layer: layer.name, effect: fx.name, enabled: fx.enabled };
+  },
+
+  getEffectProperties: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    var fx = aeBridgeEffect(layer, input.effect);
+    if (!fx) throw new Error('Effect not found: ' + input.effect);
+    var props = [];
+    for (var i = 1; i <= fx.numProperties; i++) {
+      var p = fx.property(i);
+      props.push({
+        name: p.name,
+        matchName: p.matchName,
+        index: p.propertyIndex,
+        value: aeBridgeReadProp(p),
+        canKey: p.canSetExpression
+      });
+    }
+    return { layer: layer.name, effect: fx.name, properties: props };
+  },
+
+  getAEVersion: function () {
+    return { version: app.version };
+  },
+
+  getProjectPath: function () {
+    return { path: app.project.file ? app.project.file.fsName : null };
+  },
+
+  getActiveCompName: function () {
+    var comp = aeBridgeComp({});
+    return { name: comp.name };
+  },
+
+  getCompInfo: function (input) {
+    var comp = aeBridgeComp(input);
+    return {
+      name: comp.name,
+      width: comp.width,
+      height: comp.height,
+      fps: comp.frameRate,
+      duration: comp.duration,
+      layers: comp.numLayers,
+      bgColor: aeBridgeReadProp(comp.bgColor)
+    };
+  },
+
+  getLayerNames: function (input) {
+    var comp = aeBridgeComp(input);
+    var names = [];
+    for (var i = 1; i <= comp.numLayers; i++) names.push(comp.layers[i].name);
+    return { comp: comp.name, names: names };
+  },
+
+  getLayerInfo: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    var info = aeBridgeSummary(layer);
+    try { info.label = layer.label; } catch (e) {}
+    try { info.enabled = layer.enabled; } catch (e2) {}
+    try { info.solo = layer.solo; } catch (e3) {}
+    try { info.shy = layer.shy; } catch (e4) {}
+    try { info.threeDLayer = layer.threeDLayer; } catch (e5) {}
+    try { info.startTime = layer.startTime; } catch (e6) {}
+    return info;
+  },
+
+  setTextStroke: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    if (!(layer instanceof TextLayer)) throw new Error('Layer is not a text layer');
+    var docProp = aeBridgeTextDocProp(layer);
+    var doc = docProp.value;
+    doc.applyStroke = !!input.enabled;
+    if (input.color) doc.strokeColor = input.color;
+    if (input.width !== undefined) doc.strokeWidth = input.width;
+    docProp.setValue(doc);
+    return aeBridgeSummary(layer);
+  },
+
+  setTextLeading: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    if (!(layer instanceof TextLayer)) throw new Error('Layer is not a text layer');
+    var docProp = aeBridgeTextDocProp(layer);
+    var doc = docProp.value;
+    doc.leading = input.leading;
+    docProp.setValue(doc);
+    return aeBridgeSummary(layer);
+  },
+
+  setTextBaselineShift: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    if (!(layer instanceof TextLayer)) throw new Error('Layer is not a text layer');
+    var docProp = aeBridgeTextDocProp(layer);
+    var doc = docProp.value;
+    doc.baselineShift = input.shift;
+    docProp.setValue(doc);
+    return aeBridgeSummary(layer);
+  },
+
+  addShapePath: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    var root = aeBridgeShapeRoot(layer);
+    if (!root) throw new Error('Shape root not found');
+    var group = root.addProperty('ADBE Vector Shape - Group');
+    var prop = group.property('ADBE Vector Shape');
+    var shape = prop.value;
+    if (input.vertices) shape.vertices = input.vertices;
+    if (input.inTangents) shape.inTangents = input.inTangents;
+    if (input.outTangents) shape.outTangents = input.outTangents;
+    shape.closed = !!input.closed;
+    prop.setValue(shape);
+    return aeBridgeSummary(layer);
+  },
+
+  deleteShapePath: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    var root = aeBridgeShapeRoot(layer);
+    if (!root) throw new Error('Shape root not found');
+    var groups = [];
+    aeBridgeFindShapePathGroup(root, groups);
+    var idx = parseInt(input.index || 1, 10);
+    if (idx <= 0 || idx > groups.length) throw new Error('Shape path index out of range: ' + idx + '/' + groups.length);
+    groups[idx - 1].remove();
+    return { layer: layer.name, removedIndex: idx, remaining: groups.length - 1 };
+  },
+
+  setShapeFill: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    var prop = aeBridgeFindShapeProp(layer, 'ADBE Vector Graphic - Fill');
+    if (!prop) throw new Error('Shape fill not found on layer: ' + layer.name);
+    if (input.color) prop.property('ADBE Vector Fill Color').setValue(input.color);
+    if (input.opacity !== undefined) prop.property('ADBE Vector Fill Opacity').setValue(input.opacity);
+    return aeBridgeSummary(layer);
+  },
+
+  setShapeStroke: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    var prop = aeBridgeFindShapeProp(layer, 'ADBE Vector Graphic - Stroke');
+    if (!prop) throw new Error('Shape stroke not found on layer: ' + layer.name);
+    if (input.color) prop.property('ADBE Vector Stroke Color').setValue(input.color);
+    if (input.width !== undefined) prop.property('ADBE Vector Stroke Width').setValue(input.width);
+    if (input.opacity !== undefined) prop.property('ADBE Vector Stroke Opacity').setValue(input.opacity);
+    return aeBridgeSummary(layer);
+  },
+
+  setShapeOpacity: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    var prop = aeBridgeFindShapeProp(layer, 'ADBE Vector Graphic - Fill');
+    if (!prop) throw new Error('Shape fill not found on layer: ' + layer.name);
+    prop.property('ADBE Vector Fill Opacity').setValue(input.opacity);
+    return aeBridgeSummary(layer);
+  },
+
+  setShapeStrokeWidth: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    var prop = aeBridgeFindShapeProp(layer, 'ADBE Vector Graphic - Stroke');
+    if (!prop) throw new Error('Shape stroke not found on layer: ' + layer.name);
+    prop.property('ADBE Vector Stroke Width').setValue(input.width);
+    return aeBridgeSummary(layer);
+  },
+
+  setShapeStrokeColor: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    var prop = aeBridgeFindShapeProp(layer, 'ADBE Vector Graphic - Stroke');
+    if (!prop) throw new Error('Shape stroke not found on layer: ' + layer.name);
+    prop.property('ADBE Vector Stroke Color').setValue(input.color);
+    return aeBridgeSummary(layer);
+  },
+
+  setShapeFillColor: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    var prop = aeBridgeFindShapeProp(layer, 'ADBE Vector Graphic - Fill');
+    if (!prop) throw new Error('Shape fill not found on layer: ' + layer.name);
+    prop.property('ADBE Vector Fill Color').setValue(input.color);
+    return aeBridgeSummary(layer);
+  },
+
+  setShapePosition: function (input) {
+    return aeBridgeHandlers.setTransform({ compositionName: input.compositionName, layerName: input.layerName, position: input.position });
+  },
+
+  setShapeRotation: function (input) {
+    return aeBridgeHandlers.setTransform({ compositionName: input.compositionName, layerName: input.layerName, rotation: input.rotation });
+  },
+
+  setShapeScale: function (input) {
+    return aeBridgeHandlers.setTransform({ compositionName: input.compositionName, layerName: input.layerName, scale: input.scale });
+  },
+
+  setShapeAnchorPoint: function (input) {
+    return aeBridgeHandlers.setTransform({ compositionName: input.compositionName, layerName: input.layerName, anchorPoint: input.anchorPoint });
+  },
+
+  setShapeRect: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    var prop = aeBridgeFindShapeProp(layer, 'ADBE Vector Shape - Rect');
+    if (!prop) throw new Error('Shape rect not found on layer: ' + layer.name);
+    if (input.size) prop.property('ADBE Vector Rect Size').setValue(input.size);
+    if (input.pos) prop.property('ADBE Vector Rect Position').setValue(input.pos);
+    return aeBridgeSummary(layer);
+  },
+
+  setShapeEllipse: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    var prop = aeBridgeFindShapeProp(layer, 'ADBE Vector Shape - Ellipse');
+    if (!prop) throw new Error('Shape ellipse not found on layer: ' + layer.name);
+    if (input.size) prop.property('ADBE Vector Ellipse Size').setValue(input.size);
+    if (input.pos) prop.property('ADBE Vector Ellipse Position').setValue(input.pos);
+    return aeBridgeSummary(layer);
+  },
+
+  setShapePath: function (input) {
+    var comp = aeBridgeComp(input);
+    var layer = aeBridgeLayer(comp, input);
+    var root = aeBridgeShapeRoot(layer);
+    if (!root) throw new Error('Shape root not found');
+    var groups = [];
+    aeBridgeFindShapePathGroup(root, groups);
+    var idx = parseInt(input.index || 1, 10);
+    if (idx <= 0 || idx > groups.length) throw new Error('Shape path index out of range: ' + idx + '/' + groups.length);
+    var group = groups[idx - 1];
+    var prop = group.property('ADBE Vector Shape');
+    var shape = prop.value;
+    if (input.vertices) shape.vertices = input.vertices;
+    if (input.inTangents) shape.inTangents = input.inTangents;
+    if (input.outTangents) shape.outTangents = input.outTangents;
+    if (input.closed !== undefined) shape.closed = !!input.closed;
+    prop.setValue(shape);
+    return { layer: layer.name, index: idx, vertices: aeBridgeVecPoints(shape.vertices) };
   }
 };
 

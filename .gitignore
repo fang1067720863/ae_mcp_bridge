@@ -1,0 +1,15 @@
+# 本机工具数据
+.codebuddy/
+
+# 依赖
+node_modules/
+
+# 根目录的导帧截图和临时合成数据
+/*.png
+/*.json
+!/package.json
+
+# 测试与渲染产物
+test/*.mp4
+test/*.png
+test/ae-smoke-report.json

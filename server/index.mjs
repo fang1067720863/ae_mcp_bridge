@@ -5,7 +5,7 @@ import { createWsServer, connectWs } from './ws.mjs';
 const HOST = process.env.AE_BRIDGE_HOST || '127.0.0.1';
 const PORT = parseInt(process.env.AE_BRIDGE_PORT || '48760', 10);
 const TIMEOUT_MS = 90000;
-const VERSION = '0.1.0';
+const VERSION = '1.0.0';
 
 const clients = new Map();
 const pending = new Map();
